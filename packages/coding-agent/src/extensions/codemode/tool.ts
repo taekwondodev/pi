@@ -89,6 +89,10 @@ export interface CodemodeToolOptions {
 	 * undefined: every active direct tool.
 	 */
 	getListedTools?: () => ReadonlySet<string> | undefined;
+	/** Default output token limit when a script does not declare `max_output_tokens`. */
+	defaultMaxOutputTokens?: number;
+	/** Optional extra guidance appended to the codemode tool description. */
+	descriptionSuffix?: string;
 }
 
 const TEXT_OUTPUT_SCHEMA: CodemodeJsonSchema = { type: "string" };
@@ -134,11 +138,16 @@ export const codemodeToolSystemPromptContribution = {
 export const CODEMODE_DOCS_PATH = join(getDocsPath(), "codemode.md");
 
 /** The fixed part of the description; the details live in {@link CODEMODE_DOCS_PATH}. */
-function describeScripts(models: boolean): string {
+function describeScripts(models: boolean, defaultMaxOutputTokens?: number, descriptionSuffix?: string): string {
 	const reference = `When a script does not work as described: ${CODEMODE_DOCS_PATH}.`;
-	return models
-		? `${CODEMODE_DESCRIPTION}\n\`models\`: classifiers and image generation, described in the same file. ${reference}`
-		: `${CODEMODE_DESCRIPTION}\n${reference}`;
+	const base =
+		defaultMaxOutputTokens === undefined
+			? CODEMODE_DESCRIPTION
+			: CODEMODE_DESCRIPTION.replace('"max_output_tokens": 10000', `"max_output_tokens": ${defaultMaxOutputTokens}`);
+	const described = models
+		? `${base}\n\`models\`: classifiers and image generation, described in the same file. ${reference}`
+		: `${base}\n${reference}`;
+	return descriptionSuffix ? `${described.trimEnd()}\n\n${descriptionSuffix}` : described;
 }
 
 /**
@@ -258,7 +267,7 @@ export function createCodemodeToolDefinition(
 	return {
 		name: CODEMODE_TOOL_NAME,
 		label: CODEMODE_TOOL_NAME,
-		description: describeScripts(options.models === true),
+		description: describeScripts(options.models === true, options.defaultMaxOutputTokens, options.descriptionSuffix),
 		promptSnippet: codemodeToolSystemPromptContribution.snippet,
 		promptGuidelines: [...codemodeToolSystemPromptContribution.guidelines],
 		parameters: codemodeSchema,

@@ -21,6 +21,10 @@ export interface CodemodeExtensionOptions {
 	inlineBudget?: number;
 	/** Expose the model catalog and classifiers to scripts as `models`. Default: `true`. */
 	models?: boolean;
+	/** Default output token limit when a script does not declare `max_output_tokens`. */
+	defaultMaxOutputTokens?: number;
+	/** Optional extra guidance appended to the codemode tool description. */
+	descriptionSuffix?: string;
 }
 
 function readMode(pi: ExtensionAPI): CodemodeMode {
@@ -43,6 +47,8 @@ export function createCodemodeExtension(options: CodemodeExtensionOptions = {}):
 			...createCodemodeToolDefinition({
 				appendEntry: (customType, data) => pi.appendEntry(customType, data),
 				models: options.models ?? true,
+				defaultMaxOutputTokens: options.defaultMaxOutputTokens,
+				descriptionSuffix: options.descriptionSuffix,
 				getPendingNamespaces: () => pi.getPendingNamespaces(),
 				getToolNamespace: (name) => pi.getAllTools().find((tool) => tool.name === name)?.namespace,
 				getToolGuidelines: () =>
