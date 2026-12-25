@@ -46,8 +46,14 @@ const eagerLanguages = {
 	lua,
 };
 
-for (const [name, language] of Object.entries(eagerLanguages)) {
-	hljs.registerLanguage(name, language);
+let eagerLanguagesRegistered = false;
+
+function ensureEagerLanguages(): void {
+	if (eagerLanguagesRegistered) return;
+	eagerLanguagesRegistered = true;
+	for (const [name, language] of Object.entries(eagerLanguages)) {
+		hljs.registerLanguage(name, language);
+	}
 }
 
 let allLanguagesPromise: Promise<void> | undefined;
@@ -205,6 +211,7 @@ export function renderHighlightedHtml(html: string, theme: HighlightTheme = {}):
 }
 
 export function highlight(code: string, options: HighlightOptions = {}): string {
+	ensureEagerLanguages();
 	const html = options.language
 		? hljs.highlight(code, {
 				language: options.language,
@@ -215,6 +222,7 @@ export function highlight(code: string, options: HighlightOptions = {}): string 
 }
 
 export function supportsLanguage(name: string): boolean {
+	ensureEagerLanguages();
 	return hljs.getLanguage(name) !== undefined;
 }
 
@@ -223,5 +231,6 @@ export function supportsLanguage(name: string): boolean {
  * code that embeds another language, such as HTML in a JavaScript template literal.
  */
 export function getHighlightLanguageCount(): number {
+	ensureEagerLanguages();
 	return hljs.listLanguages().length;
 }
