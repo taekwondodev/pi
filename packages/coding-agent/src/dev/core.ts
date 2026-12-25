@@ -4,6 +4,7 @@ export { calculateContextTokens, estimateTokens } from "../core/compaction/index
 export { defineTool } from "../core/extensions/index.ts";
 export { ModelRuntime } from "../core/model-runtime.ts";
 export {
+	AgentSessionRuntime,
 	createAgentSessionFromServices,
 	createAgentSessionRuntime,
 	createAgentSessionServices,
