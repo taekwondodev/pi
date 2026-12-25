@@ -28,7 +28,17 @@ export interface ToolExecutionOptions {
 	outputPad?: number;
 }
 
+export interface ToolExecutionRenderState {
+	readonly component: ToolExecutionComponent;
+	readonly toolName: string;
+	readonly result?: { readonly details?: unknown };
+	readonly width: number;
+}
+
+export type ToolExecutionRenderOverride = (state: ToolExecutionRenderState) => readonly string[] | undefined;
+
 export class ToolExecutionComponent extends Container {
+	static renderOverride?: ToolExecutionRenderOverride;
 	private contentBox: Box;
 	private contentText: Text;
 	private contentTextRegion: MouseRegion;
@@ -236,6 +246,13 @@ export class ToolExecutionComponent extends Container {
 	}
 
 	override render(width: number): readonly string[] {
+		const overridden = ToolExecutionComponent.renderOverride?.({
+			component: this,
+			toolName: this.toolName,
+			result: this.result,
+			width,
+		});
+		if (overridden !== undefined) return overridden;
 		if (this.argsPending) this.updateDisplay();
 		if (this.hideComponent) {
 			this.selfLines = undefined;

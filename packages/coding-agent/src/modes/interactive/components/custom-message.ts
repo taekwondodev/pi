@@ -7,11 +7,20 @@ import { getMarkdownTheme, theme } from "../theme/theme.ts";
 import { keyHint, keyText } from "./keybinding-hints.ts";
 import { createMarkdownTransform } from "./markdown-transform.ts";
 
+export interface CustomMessageRenderState {
+	readonly component: CustomMessageComponent;
+	readonly message: CustomMessage<unknown>;
+	readonly width: number;
+}
+
+export type CustomMessageRenderOverride = (state: CustomMessageRenderState) => readonly string[] | undefined;
+
 /**
  * Component that renders a custom message entry from extensions.
  * Uses distinct styling to differentiate from user messages.
  */
 export class CustomMessageComponent extends Container {
+	static renderOverride?: CustomMessageRenderOverride;
 	private message: CustomMessage<unknown>;
 	private customRenderer?: MessageRenderer;
 	private box: Box;
@@ -66,6 +75,16 @@ export class CustomMessageComponent extends Container {
 	override invalidate(): void {
 		super.invalidate();
 		this.rebuild();
+	}
+
+	override render(width: number): readonly string[] {
+		const overridden = CustomMessageComponent.renderOverride?.({
+			component: this,
+			message: this.message,
+			width,
+		});
+		if (overridden !== undefined) return overridden;
+		return super.render(width);
 	}
 
 	private rebuild(): void {

@@ -25,10 +25,24 @@ interface MarkdownSlot {
 	markdown: Markdown;
 }
 
+export interface AssistantMessageRenderState {
+	readonly component: AssistantMessageComponent;
+	readonly width: number;
+	readonly isStreaming: boolean;
+	readonly hasToolCalls: boolean;
+	readonly lastMessage?: AssistantMessage;
+}
+
+export interface AssistantMessagePresentationHooks {
+	transformMessage?: (message: AssistantMessage, isStreaming: boolean) => AssistantMessage;
+	transformRender?: (lines: readonly string[], state: AssistantMessageRenderState) => readonly string[];
+}
+
 /**
  * Component that renders a complete assistant message
  */
 export class AssistantMessageComponent extends Container {
+	static presentationHooks?: AssistantMessagePresentationHooks;
 	private contentContainer: Container;
 	private hideThinkingBlock: boolean;
 	private markdownTheme: MarkdownTheme;
@@ -106,23 +120,36 @@ export class AssistantMessageComponent extends Container {
 
 	override render(width: number): readonly string[] {
 		const lines = super.render(width);
+		let output: readonly string[];
 		if (this.hasToolCalls || lines.length === 0) {
-			return lines;
+			output = lines;
+		} else {
+			// Container output is shared across frames; copy it once per change instead of mutating it.
+			if (this.zoneLines?.source !== lines) {
+				const zoned = [...lines];
+				zoned[0] = OSC133_ZONE_START + zoned[0];
+				zoned[zoned.length - 1] = OSC133_ZONE_END + OSC133_ZONE_FINAL + zoned[zoned.length - 1];
+				this.zoneLines = { source: lines, lines: zoned };
+			}
+			output = this.zoneLines.lines;
 		}
-
-		// Container output is shared across frames; copy it once per change instead of mutating it.
-		if (this.zoneLines?.source !== lines) {
-			const zoned = [...lines];
-			zoned[0] = OSC133_ZONE_START + zoned[0];
-			zoned[zoned.length - 1] = OSC133_ZONE_END + OSC133_ZONE_FINAL + zoned[zoned.length - 1];
-			this.zoneLines = { source: lines, lines: zoned };
-		}
-		return this.zoneLines.lines;
+		const transformRender = AssistantMessageComponent.presentationHooks?.transformRender;
+		return transformRender
+			? transformRender(output, {
+					component: this,
+					width,
+					isStreaming: this.isStreaming,
+					hasToolCalls: this.hasToolCalls,
+					lastMessage: this.lastMessage,
+				})
+			: output;
 	}
 
 	updateContent(message: AssistantMessage, isStreaming = this.isStreaming): void {
 		this.lastMessage = message;
 		this.isStreaming = isStreaming;
+		const effectiveMessage =
+			AssistantMessageComponent.presentationHooks?.transformMessage?.(message, isStreaming) ?? message;
 
 		// Clear content container
 		this.contentContainer.clear();
@@ -150,8 +177,8 @@ export class AssistantMessageComponent extends Container {
 
 		// Render content in order
 		let thinkingRunIndex = 0;
-		for (let i = 0; i < message.content.length; i++) {
-			const content = message.content[i];
+		for (let i = 0; i < effectiveMessage.content.length; i++) {
+			const content = effectiveMessage.content[i];
 			if (content.type === "text" && content.text.trim()) {
 				// Assistant text messages with no background - trim the text
 				// Set paddingY=0 to avoid extra spacing before tool executions
@@ -174,8 +201,8 @@ export class AssistantMessageComponent extends Container {
 				);
 			} else if (content.type === "thinking") {
 				const thinkingBlocks: string[] = [];
-				for (; i < message.content.length; i++) {
-					const thinkingContent = message.content[i];
+				for (; i < effectiveMessage.content.length; i++) {
+					const thinkingContent = effectiveMessage.content[i];
 					if (thinkingContent.type !== "thinking") {
 						break;
 					}
@@ -240,23 +267,23 @@ export class AssistantMessageComponent extends Container {
 		// Check if incomplete/failed - show after partial content.
 		// For aborted/error tool calls, tool execution components show the error.
 		// Length stops can happen before a tool call is complete, so surface them here too.
-		const hasToolCalls = message.content.some((c) => c.type === "toolCall");
+		const hasToolCalls = effectiveMessage.content.some((c) => c.type === "toolCall");
 		this.hasToolCalls = hasToolCalls;
-		if (message.stopReason === "length") {
+		if (effectiveMessage.stopReason === "length") {
 			this.contentContainer.addChild(new Spacer(1));
 			this.contentContainer.addChild(
 				new Text(theme.fg("error", "Response was truncated before completion."), this.outputPad, 0),
 			);
 		} else if (!hasToolCalls) {
-			if (message.stopReason === "aborted") {
+			if (effectiveMessage.stopReason === "aborted") {
 				const abortMessage =
-					message.errorMessage && message.errorMessage !== "Request was aborted"
-						? message.errorMessage
+					effectiveMessage.errorMessage && effectiveMessage.errorMessage !== "Request was aborted"
+						? effectiveMessage.errorMessage
 						: "Operation aborted";
 				this.contentContainer.addChild(new Spacer(1));
 				this.contentContainer.addChild(new Text(theme.fg("error", abortMessage), this.outputPad, 0));
-			} else if (message.stopReason === "error") {
-				const errorMsg = message.errorMessage || "Unknown error";
+			} else if (effectiveMessage.stopReason === "error") {
+				const errorMsg = effectiveMessage.errorMessage || "Unknown error";
 				this.contentContainer.addChild(new Spacer(1));
 				this.contentContainer.addChild(new Text(theme.fg("error", `Error: ${errorMsg}`), this.outputPad, 0));
 			}

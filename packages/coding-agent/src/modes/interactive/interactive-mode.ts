@@ -523,6 +523,8 @@ export interface InteractiveModeOptions {
 	programResumeToken?: string;
 	/** Restriction and resource flags as typed (`Args.resumeFlags`), repeated in the OSC 7577 resume command. */
 	programResumeFlags?: readonly string[];
+	/** Optional predicate to suppress matching interactive status lines before display. */
+	statusFilter?: (message: string) => boolean;
 }
 
 interface ExtensionChangelogUpdate {
@@ -4102,7 +4104,17 @@ export class InteractiveMode {
 	 * If multiple status messages are emitted back-to-back (without anything else being added to the chat),
 	 * we update the previous status line instead of appending new ones to avoid log spam.
 	 */
+	public appendChatNotice(components: readonly Component[]): void {
+		for (const component of components) {
+			this.chatContainer.addChild(component);
+		}
+		this.ui.requestRender();
+	}
+
 	private showStatus(message: string): void {
+		if (this.options.statusFilter && !this.options.statusFilter(message)) {
+			return;
+		}
 		const children = this.chatContainer.children;
 		const last = children.length > 0 ? children[children.length - 1] : undefined;
 		const secondLast = children.length > 1 ? children[children.length - 2] : undefined;
