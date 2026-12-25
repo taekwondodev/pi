@@ -1,0 +1,9 @@
+{
+  "checks": [
+    "node scripts/biome-check.mjs --changed",
+    "npm exec --no -- tsc --noEmit",
+    "npm run check:ts-imports",
+    "npm run check:pinned-deps",
+    "npm run check:runtime-deps"
+  ]
+}
