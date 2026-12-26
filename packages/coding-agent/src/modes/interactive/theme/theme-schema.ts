@@ -89,7 +89,12 @@ export const ThemeJsonSchema = Type.Object(
 	},
 );
 
-const compiledThemeSchema = Compile(ThemeJsonSchema);
+let compiledThemeSchema: ReturnType<typeof Compile<typeof ThemeJsonSchema>> | undefined;
+
+function getCompiledThemeSchema() {
+	if (!compiledThemeSchema) compiledThemeSchema = Compile(ThemeJsonSchema);
+	return compiledThemeSchema;
+}
 
 export type ValidatedThemeJson = Static<typeof ThemeJsonSchema>;
 
@@ -107,8 +112,9 @@ export function validateThemeJson(label: string, json: unknown): ValidatedThemeJ
 		);
 	}
 
-	if (!compiledThemeSchema.Check(json)) {
-		const errors = Array.from(compiledThemeSchema.Errors(json));
+	const validator = getCompiledThemeSchema();
+	if (!validator.Check(json)) {
+		const errors = Array.from(validator.Errors(json));
 		const missingColors = new Set<string>();
 		const otherErrors: string[] = [];
 

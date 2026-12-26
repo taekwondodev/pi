@@ -265,13 +265,19 @@ function isLegacyKeybindingName(key: string): key is keyof typeof KEYBINDING_NAM
 	return key in KEYBINDING_NAME_MIGRATIONS;
 }
 
-const validateKeybindingValue = Compile(KeybindingValueSchema);
+let validateKeybindingValue: ReturnType<typeof Compile<typeof KeybindingValueSchema>> | undefined;
+
+function getValidateKeybindingValue() {
+	if (!validateKeybindingValue) validateKeybindingValue = Compile(KeybindingValueSchema);
+	return validateKeybindingValue;
+}
 
 function toKeybindingsConfig(value: Record<string, unknown>): KeybindingsConfig {
 	const config: KeybindingsConfig = {};
+	const validate = getValidateKeybindingValue();
 	for (const [key, binding] of Object.entries(value)) {
 		if (key === "$schema") continue;
-		if (validateKeybindingValue.Check(binding)) config[key] = binding;
+		if (validate.Check(binding)) config[key] = binding;
 	}
 	return config;
 }

@@ -1,13 +1,14 @@
 import { eastAsianWidth } from "get-east-asian-width";
 
-// segmenters (shared instance)
-const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-const wordSegmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+// segmenters (shared instances, initialized lazily to avoid ICU startup cost)
+let graphemeSegmenter: Intl.Segmenter | undefined;
+let wordSegmenter: Intl.Segmenter | undefined;
 
 /**
  * Get the shared grapheme segmenter instance.
  */
 export function getGraphemeSegmenter(): Intl.Segmenter {
+	if (!graphemeSegmenter) graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 	return graphemeSegmenter;
 }
 
@@ -15,6 +16,7 @@ export function getGraphemeSegmenter(): Intl.Segmenter {
  * Get the shared word segmenter instance.
  */
 export function getWordSegmenter(): Intl.Segmenter {
+	if (!wordSegmenter) wordSegmenter = new Intl.Segmenter(undefined, { granularity: "word" });
 	return wordSegmenter;
 }
 
@@ -36,16 +38,34 @@ function couldBeEmoji(segment: string): boolean {
 	);
 }
 
-// Regexes for character classification (same as string-width library)
-const zeroWidthRegex = /^(?:\p{Default_Ignorable_Code_Point}|\p{Control}|\p{Mark}|\p{Surrogate})+$/v;
-const leadingNonPrintingRegex = /^[\p{Default_Ignorable_Code_Point}\p{Control}\p{Format}\p{Mark}\p{Surrogate}]+/v;
-const nonPrintingCharRegex = /^(?:\p{Default_Ignorable_Code_Point}|\p{Control}|\p{Format}|\p{Mark}|\p{Surrogate})$/v;
-const markCharRegex = /^\p{Mark}$/v;
-// Marks that terminals allocate cells for when attached to a base character.
-// This includes Unicode spacing marks and non-spacing exceptions in legacy wcwidth tables.
-const terminalSpacingMarkRegex =
-	/^(?:[\p{Spacing_Mark}--[\u1734\u302E\u302F]]|[\u065F\u0F7F\u102B\u102C\u1031\u1033-\u1035\u1038\u103A-\u103E])+$/v;
-const rgiEmojiRegex = /^\p{RGI_Emoji}$/v;
+// Regexes for character classification (same as string-width library), initialized lazily on first non-ASCII cluster
+interface ClusterRegexes {
+	readonly zeroWidth: RegExp;
+	readonly leadingNonPrinting: RegExp;
+	readonly nonPrintingChar: RegExp;
+	readonly markChar: RegExp;
+	readonly terminalSpacingMark: RegExp;
+	readonly rgiEmoji: RegExp;
+}
+
+let clusterRegexes: ClusterRegexes | undefined;
+
+function getClusterRegexes(): ClusterRegexes {
+	if (!clusterRegexes) {
+		clusterRegexes = {
+			zeroWidth: /^(?:\p{Default_Ignorable_Code_Point}|\p{Control}|\p{Mark}|\p{Surrogate})+$/v,
+			leadingNonPrinting: /^[\p{Default_Ignorable_Code_Point}\p{Control}\p{Format}\p{Mark}\p{Surrogate}]+/v,
+			nonPrintingChar: /^(?:\p{Default_Ignorable_Code_Point}|\p{Control}|\p{Format}|\p{Mark}|\p{Surrogate})$/v,
+			markChar: /^\p{Mark}$/v,
+			// Marks that terminals allocate cells for when attached to a base character.
+			// This includes Unicode spacing marks and non-spacing exceptions in legacy wcwidth tables.
+			terminalSpacingMark:
+				/^(?:[\p{Spacing_Mark}--[\u1734\u302E\u302F]]|[\u065F\u0F7F\u102B\u102C\u1031\u1033-\u1035\u1038\u103A-\u103E])+$/v,
+			rgiEmoji: /^\p{RGI_Emoji}$/v,
+		};
+	}
+	return clusterRegexes;
+}
 
 // Cache for non-ASCII strings. A long transcript has thousands of such lines; at 512 entries a frame that measured
 // them evicted every entry before it came round again. The keys are the measured strings, mostly display lines.
@@ -221,7 +241,7 @@ function* segmentGraphemes(text: string): Generator<string> {
 	for (let i = 0; i < text.length; i++) {
 		if (standalone(i) && standalone(i - 1) && standalone(i + 1)) {
 			if (complexStart >= 0) {
-				for (const { segment } of graphemeSegmenter.segment(text.slice(complexStart, i))) yield segment;
+				for (const { segment } of getGraphemeSegmenter().segment(text.slice(complexStart, i))) yield segment;
 				complexStart = -1;
 			}
 			yield text[i]!;
@@ -230,7 +250,7 @@ function* segmentGraphemes(text: string): Generator<string> {
 		}
 	}
 	if (complexStart >= 0) {
-		for (const { segment } of graphemeSegmenter.segment(text.slice(complexStart))) yield segment;
+		for (const { segment } of getGraphemeSegmenter().segment(text.slice(complexStart))) yield segment;
 	}
 }
 
@@ -265,23 +285,24 @@ function graphemeWidth(segment: string): number {
 }
 
 function clusterWidth(segment: string): number {
+	const regexes = getClusterRegexes();
 	// Some marks occupy cells even without a base character.
-	if (terminalSpacingMarkRegex.test(segment)) {
+	if (regexes.terminalSpacingMark.test(segment)) {
 		return [...segment].length;
 	}
 
 	// Zero-width clusters
-	if (zeroWidthRegex.test(segment)) {
+	if (regexes.zeroWidth.test(segment)) {
 		return 0;
 	}
 
 	// Emoji check with pre-filter
-	if (couldBeEmoji(segment) && rgiEmojiRegex.test(segment)) {
+	if (couldBeEmoji(segment) && regexes.rgiEmoji.test(segment)) {
 		return 2;
 	}
 
 	// Get base visible codepoint
-	const base = segment.replace(leadingNonPrintingRegex, "");
+	const base = segment.replace(regexes.leadingNonPrinting, "");
 	const cp = base.codePointAt(0);
 	if (cp === undefined) {
 		return 0;
@@ -303,12 +324,12 @@ function clusterWidth(segment: string): number {
 	let followsMark = false;
 	const chars = [...base];
 	for (const char of chars.slice(1)) {
-		if (terminalSpacingMarkRegex.test(char)) {
+		if (regexes.terminalSpacingMark.test(char)) {
 			width += 1;
 			followsMark = false;
-		} else if (markCharRegex.test(char)) {
+		} else if (regexes.markChar.test(char)) {
 			followsMark = true;
-		} else if (!nonPrintingCharRegex.test(char)) {
+		} else if (!regexes.nonPrintingChar.test(char)) {
 			const c = char.codePointAt(0)!;
 			if (followsMark || (c >= 0xff00 && c <= 0xffef)) {
 				// halfwidth + fullwidth forms

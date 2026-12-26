@@ -220,7 +220,12 @@ export const ModelsJsonSchemas = {
 	classifierModelOverride: ClassifierModelOverrideSchema,
 };
 
-const validateModelsConfig = Compile(ModelsConfigSchema);
+let validateModelsConfig: ReturnType<typeof Compile<typeof ModelsConfigSchema>> | undefined;
+
+function getValidateModelsConfig() {
+	if (!validateModelsConfig) validateModelsConfig = Compile(ModelsConfigSchema);
+	return validateModelsConfig;
+}
 
 /**
  * models.json with its models entries left open. Each entry matches one of three schemas; errors are
@@ -340,7 +345,7 @@ export class ModelConfig {
 			);
 		}
 
-		if (!validateModelsConfig.Check(parsed)) {
+		if (!getValidateModelsConfig().Check(parsed)) {
 			const errors = modelsConfigErrors(parsed).join("\n") || "Unknown schema error";
 			return new ModelConfig(new Map(), `Invalid models.json schema:\n${errors}\n\nFile: ${path}`);
 		}

@@ -7,33 +7,6 @@ import { applyBackgroundToLine, cjkPunctuationRegex, flattenLines, visibleWidth,
 
 const STRICT_STRIKETHROUGH_REGEX = /^(~~)(?=[^\s~])((?:\\.|[^\\])*?(?:\\.|[^\s~\\]))\1(?=[^~]|$)/;
 
-class MarkdownTokenizer extends Tokenizer {
-	override url(src: string): Tokens.Link | undefined {
-		const token = super.url(src);
-		if (!token) return undefined;
-
-		// Bare URLs stop at CJK punctuation; explicit links and angle autolinks
-		// use separate tokenizers and can still contain these characters.
-		const punctuationIndex = token.raw.search(cjkPunctuationRegex);
-		return punctuationIndex < 0 ? token : super.url(token.raw.slice(0, punctuationIndex));
-	}
-
-	override del(src: string): Tokens.Del | undefined {
-		const match = STRICT_STRIKETHROUGH_REGEX.exec(src);
-		if (!match) {
-			return undefined;
-		}
-
-		const text = match[2];
-		return {
-			type: "del",
-			raw: match[0],
-			text,
-			tokens: this.lexer.inlineTokens(text),
-		};
-	}
-}
-
 interface LatexToken extends Tokens.Generic {
 	type: "latex" | "latexBlock";
 	text: string;
@@ -236,14 +209,49 @@ function removeHtmlCommentBlocks(tokens: Token[]): void {
 	}
 }
 
-const markdownParser = new Marked();
-markdownParser.setOptions({
-	tokenizer: new MarkdownTokenizer(),
-});
-markdownParser.use({
-	tokenizer: { emStrong: markedCjkFriendly().tokenizer?.emStrong },
-	extensions: [...LATEX_MARKDOWN_EXTENSIONS],
-});
+let markdownParser: Marked | undefined;
+
+function getMarkdownParser(): Marked {
+	if (markdownParser) return markdownParser;
+
+	class MarkdownTokenizer extends Tokenizer {
+		override url(src: string): Tokens.Link | undefined {
+			const token = super.url(src);
+			if (!token) return undefined;
+
+			// Bare URLs stop at CJK punctuation; explicit links and angle autolinks
+			// use separate tokenizers and can still contain these characters.
+			const punctuationIndex = token.raw.search(cjkPunctuationRegex);
+			return punctuationIndex < 0 ? token : super.url(token.raw.slice(0, punctuationIndex));
+		}
+
+		override del(src: string): Tokens.Del | undefined {
+			const match = STRICT_STRIKETHROUGH_REGEX.exec(src);
+			if (!match) {
+				return undefined;
+			}
+
+			const text = match[2];
+			return {
+				type: "del",
+				raw: match[0],
+				text,
+				tokens: this.lexer.inlineTokens(text),
+			};
+		}
+	}
+
+	const parser = new Marked();
+	parser.setOptions({
+		tokenizer: new MarkdownTokenizer(),
+	});
+	parser.use({
+		tokenizer: { emStrong: markedCjkFriendly().tokenizer?.emStrong },
+		extensions: [...LATEX_MARKDOWN_EXTENSIONS],
+	});
+	markdownParser = parser;
+	return parser;
+}
 
 /** Tokens of a lexed source, and the top-level blocks a later lex may take their inline tokens from. */
 interface LexResult {
@@ -265,7 +273,7 @@ interface LexResult {
  * pass through removeHtmlCommentBlocks again, which changes nothing in a block it already cleaned.
  */
 function lexReusingInline(source: string, previous: ReadonlyMap<string, Token> | undefined): LexResult {
-	const lexer = new Lexer(markdownParser.defaults);
+	const lexer = new Lexer(getMarkdownParser().defaults);
 	const tokens = lexer.tokens;
 	// lex() normalizes line endings before its block pass; blockTokens() does not.
 	lexer.blockTokens(source.replace(/\r\n?/g, "\n"), tokens);
